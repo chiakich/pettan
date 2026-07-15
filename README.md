@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pettan ぺったん
 
-## Getting Started
+Upload your stickers, get a laptop-lid-style sticker sheet as a shareable
+self-intro page.
 
-First, run the development server:
+## Architecture
+
+| Piece | Choice | Notes |
+| --- | --- | --- |
+| Framework | Next.js (App Router) | Deployed as `output: "standalone"` |
+| Hosting | fly.io shared-cpu-1x / 256MB | Build runs on fly's remote builder; the machine only runs `node server.js`. 512MB swap configured in `fly.toml`. |
+| Auth | Auth.js v5 + Drizzle adapter | Google provider to start; LINE/Discord later |
+| Database | TiDB Serverless | MySQL protocol over TLS, `mysql2` driver |
+| Images | Cloudflare R2 | Browser uploads via presigned PUT (`/api/upload`); served from the bucket's public domain. Zero image bytes through fly. |
+
+Design principle: **all image work happens in the browser**. Trimming
+transparent borders, baking the white die-cut outline, WebP encoding
+(`lib/stickerize.ts`) and the packing layout (`lib/layout.ts`, a d3-cloud
+style alpha-mask + Archimedean-spiral packer) run client-side, so the server
+only does auth, CRUD, and presigning.
+
+## Development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
+cp .env.example .env.local   # fill in TiDB / R2 / GitHub OAuth credentials
+pnpm drizzle-kit push          # create tables in TiDB
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The studio page works without any credentials — upload images or click
+"載入範例貼紙" to try the layout. Env vars are only needed for login,
+persistence, and uploads.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deployment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+fly launch --no-deploy   # first time; reuses fly.toml
+fly secrets set DATABASE_URL=... AUTH_SECRET=... AUTH_GOOGLE_ID=... \
+  AUTH_GOOGLE_SECRET=... R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... \
+  R2_SECRET_ACCESS_KEY=... R2_BUCKET=pettan R2_PUBLIC_URL=...
+fly deploy
+```
 
-## Learn More
+## Roadmap
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [ ] Sheet persistence: save uploaded stickers + weights to TiDB, R2 upload flow
+- [ ] Public sheet page `/[handle]` with hover descriptions (port from chiaki.ch)
+- [ ] Per-sticker weight/title/description editing
+- [ ] Optional manual fine-tuning (drag to nudge, export baked positions)
+- [ ] OG image generation for shared sheets

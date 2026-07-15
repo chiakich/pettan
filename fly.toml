@@ -1,0 +1,23 @@
+# fly.io config for the free shared-cpu-1x / 256MB machine.
+# Build happens on fly's remote builder, not on this machine.
+app = "pettan"
+primary_region = "nrt"
+
+# Headroom for the Node server on a 256MB machine.
+swap_size_mb = 512
+
+[build]
+
+[env]
+  NODE_ENV = "production"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

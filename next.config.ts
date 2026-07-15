@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Minimal server bundle for the 256MB fly.io machine.
+  output: "standalone",
 };
 
 export default nextConfig;
