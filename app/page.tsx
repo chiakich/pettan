@@ -1,5 +1,8 @@
 import { Box, Button, Heading, Text } from "@chakra-ui/react";
 import Link from "next/link";
+import { getViewer } from "@/lib/server/viewer";
+
+export const dynamic = "force-dynamic";
 
 const glow = (color: string) =>
   `radial-gradient(circle, ${color} 0%, transparent 70%)`;
@@ -37,7 +40,17 @@ const FloatingEmoji = ({
   </Text>
 );
 
-export default function Home() {
+// Kicks off Google OAuth and lands the user in the editor afterwards.
+async function loginWithGoogle() {
+  "use server";
+  const { signIn } = await import("@/auth");
+  await signIn("google", { redirectTo: "/me" });
+}
+
+export default async function Home() {
+  const viewer = await getViewer();
+  const loggedIn = viewer.mode === "local" || viewer.mode === "user";
+
   return (
     <Box
       position="relative"
@@ -98,7 +111,8 @@ export default function Home() {
           <Text
             as="span"
             style={{
-              backgroundImage: "linear-gradient(115deg, #F8C6E9, #F351C0 45%, #9081FF)",
+              backgroundImage:
+                "linear-gradient(115deg, #F8C6E9, #F351C0 45%, #9081FF)",
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               color: "transparent",
@@ -112,15 +126,30 @@ export default function Home() {
           <br />
           像筆電背蓋一樣,把你是誰貼出來。
         </Text>
-        <Button
-          asChild
-          size="xl"
-          px={10}
-          borderRadius="full"
-          className="corner-round"
-        >
-          <Link href="/me">開始製作 🩷</Link>
-        </Button>
+
+        {loggedIn ? (
+          <Button
+            asChild
+            size="xl"
+            px={10}
+            borderRadius="full"
+            className="corner-round"
+          >
+            <Link href="/me">開始製作 🩷</Link>
+          </Button>
+        ) : (
+          <form action={loginWithGoogle}>
+            <Button
+              type="submit"
+              size="xl"
+              px={10}
+              borderRadius="full"
+              className="corner-round"
+            >
+              使用 Google 登入,開始製作 🩷
+            </Button>
+          </form>
+        )}
       </Box>
     </Box>
   );

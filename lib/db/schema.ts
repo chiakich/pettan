@@ -21,6 +21,9 @@ export const users = mysqlTable('user', {
   email: varchar('email', { length: 255 }).unique(),
   emailVerified: timestamp('emailVerified', { mode: 'date', fsp: 3 }),
   image: varchar('image', { length: 255 }),
+  // Public URL slug, chosen once at onboarding: pettan.example/<username>.
+  // Null until the user picks one. Also the handle of their single sheet.
+  username: varchar('username', { length: 32 }).unique(),
 })
 
 export const accounts = mysqlTable(
