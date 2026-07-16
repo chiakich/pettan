@@ -24,7 +24,7 @@ only does auth, CRUD, and presigning.
 ```bash
 pnpm install
 cp .env.example .env.local   # fill in TiDB / R2 / GitHub OAuth credentials
-pnpm drizzle-kit push          # create tables in TiDB
+pnpm db:push                   # create tables in TiDB (needs VPN to reach TiDB's :4000)
 pnpm dev
 ```
 
@@ -44,8 +44,10 @@ fly deploy
 
 ## Roadmap
 
-- [ ] Sheet persistence: save uploaded stickers + weights to TiDB, R2 upload flow
-- [ ] Public sheet page `/[handle]` with hover descriptions (port from chiaki.ch)
-- [ ] Per-sticker weight/title/description editing
-- [ ] Optional manual fine-tuning (drag to nudge, export baked positions)
-- [ ] OG image generation for shared sheets
+- [x] Sheet persistence (local mock + TiDB), R2 presigned upload flow
+- [x] Public sheet page `/[handle]` with hover stories, links, pan/zoom
+- [x] Per-sticker title/description/link, outline, corner radius, size tiers
+- [x] Manual mode (IG-story-style scale/rotate handle, drag to place)
+- [ ] OG image baked client-side at publish, uploaded to R2
+- [ ] Load an existing sheet back into the editor for re-editing
+- [ ] LINE / Discord login providers
