@@ -16,6 +16,11 @@ export type ProcessedSticker = {
   height: number
 }
 
+// Signature of the bytes a set of settings produces. When it differs from
+// what was last uploaded, the sticker is dirty and must be re-uploaded.
+export const imageSig = (outline: boolean, radius: number) =>
+  `${outline ? 1 : 0}:${radius}`
+
 export const MAX_FILE_BYTES = 15 * 1024 * 1024
 const MAX_DIMENSION = 1024
 const ALPHA_THRESHOLD = 8

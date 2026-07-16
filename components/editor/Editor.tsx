@@ -18,22 +18,37 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import SettingSlider from './SettingSlider'
 import SheetCanvas from './SheetCanvas'
-import type { EditorMode, EditorSticker, ManualPlacement } from './types'
+import {
+  isEditable,
+  type EditorMode,
+  type EditorSticker,
+  type InitialSheet,
+  type ManualPlacement,
+} from './types'
 import { ARTBOARD_W, ARTBOARD_H } from '@/lib/constants'
 import { makeDemoImages } from '@/lib/demo'
+import {
+  clearDraft,
+  loadDraft,
+  saveDraft,
+  type Draft,
+  type DraftSticker,
+} from '@/lib/draft'
 import { downloadBlob, renderSheetImage } from '@/lib/export'
 import { loadImage } from '@/lib/images'
 import { computeLayout, type Placement } from '@/lib/layout'
-import { publishSheet } from '@/lib/publish'
-import { MAX_FILE_BYTES, processSticker } from '@/lib/stickerize'
+import { publishSheet, type PublishProgress } from '@/lib/publish'
+import { imageSig, MAX_FILE_BYTES, processSticker } from '@/lib/stickerize'
 
-// Auto mode offers three size tiers instead of free scaling; the layout
+// Auto mode offers five size tiers instead of free scaling; the layout
 // re-packs immediately after picking one. Weights are area-relative, so the
-// on-screen edge ratio is roughly 1 : 1.9 : 3.4.
+// on-screen edge ratio across XS–XL is roughly 1 : 1.5 : 2.4 : 3.8 : 5.8.
 const SIZE_TIERS = [
-  { label: '小', weight: 40 },
-  { label: '中', weight: 140 },
-  { label: '大', weight: 450 },
+  { label: 'XS', weight: 25 },
+  { label: 'S', weight: 60 },
+  { label: 'M', weight: 150 },
+  { label: 'L', weight: 360 },
+  { label: 'XL', weight: 850 },
 ]
 
 const nearestTier = (weight: number) =>
@@ -44,16 +59,19 @@ const nearestTier = (weight: number) =>
       : best
   )
 
+const displayUrl = (s: EditorSticker) =>
+  s.processed?.url ?? s.remote?.publicUrl ?? ''
+
 const defaultManualPlacement = (
-  processed: { width: number; height: number },
+  size: { width: number; height: number },
   rotation: number
 ): ManualPlacement => {
-  const scale = 200 / Math.max(processed.width, processed.height)
+  const scale = 200 / Math.max(size.width, size.height)
   return {
     cx: ARTBOARD_W / 2,
     cy: ARTBOARD_H / 2,
-    baseW: processed.width * scale,
-    baseH: processed.height * scale,
+    baseW: size.width * scale,
+    baseH: size.height * scale,
     scale: 1,
     rotation,
   }
@@ -61,7 +79,17 @@ const defaultManualPlacement = (
 
 const randomTilt = () => (Math.random() * 2 - 1) * 12
 
-const Editor = ({ localMode }: { localMode: boolean }) => {
+const Editor = ({
+  localMode,
+  initial,
+  username,
+}: {
+  localMode: boolean
+  initial?: InitialSheet | null
+  // When set (a logged-in user), the URL slug is fixed to the username and the
+  // free handle input is hidden.
+  username?: string | null
+}) => {
   const [stickers, setStickers] = useState<EditorSticker[]>([])
   const [mode, setMode] = useState<EditorMode>('auto')
   const [manual, setManual] = useState<Record<string, ManualPlacement>>({})
@@ -78,7 +106,9 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
   const [error, setError] = useState<string | null>(null)
   const [handle, setHandle] = useState('')
   const [publishBusy, setPublishBusy] = useState(false)
+  const [publishStatus, setPublishStatus] = useState<string | null>(null)
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null)
+  const [hydrated, setHydrated] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const stickersRef = useRef<EditorSticker[]>(stickers)
   stickersRef.current = stickers
@@ -91,17 +121,15 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
 
   const runLayout = useCallback(
     async (items: EditorSticker[], layoutSeed: number) => {
-      const ready = items.filter((s) => s.processed)
+      const ready = items.filter((s) => displayUrl(s))
       if (ready.length === 0) return []
-      const images = await Promise.all(
-        ready.map((s) => loadImage(s.processed!.url))
-      )
+      const images = await Promise.all(ready.map((s) => loadImage(displayUrl(s))))
       return computeLayout(
         ready.map((s, i) => ({
           id: s.id,
           image: images[i],
-          width: s.processed!.width,
-          height: s.processed!.height,
+          width: s.width,
+          height: s.height,
           weight: s.weight,
           rotation: s.rotation,
         })),
@@ -130,10 +158,8 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
     }
   }, [layoutTick, seed, runLayout])
 
-  const readyStickers = stickers.filter((s) => s.processed)
-  const urlById = new Map(
-    readyStickers.map((s) => [s.id, s.processed!.url] as const)
-  )
+  const readyStickers = stickers.filter((s) => displayUrl(s))
+  const urlById = new Map(readyStickers.map((s) => [s.id, displayUrl(s)] as const))
   const nameById = new Map(stickers.map((s) => [s.id, s.name] as const))
 
   const placements: Placement[] =
@@ -207,36 +233,39 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
             continue
           }
           const id = crypto.randomUUID()
-          const sticker: EditorSticker = {
-            id,
-            name: item.name,
-            title: '',
-            description: '',
-            url: '',
-            rotation: randomTilt(),
-            original: item.blob,
-            weight: item.weight ?? 140,
-            outline: true,
-            radius: 0,
-            processed: null,
-          }
+          let processed
           try {
-            sticker.processed = await processSticker(item.blob, {
-              outline: sticker.outline,
+            processed = await processSticker(item.blob, {
+              outline: true,
               radius: 0,
             })
           } catch {
             setError(`${item.name}:無法讀取這張圖片`)
             continue
           }
+          const rotation = randomTilt()
+          const sticker: EditorSticker = {
+            id,
+            name: item.name,
+            title: '',
+            description: '',
+            url: '',
+            rotation,
+            original: item.blob,
+            weight: item.weight ?? 150,
+            outline: true,
+            radius: 0,
+            processed,
+            width: processed.width,
+            height: processed.height,
+            remote: null,
+            uploadedSig: null,
+          }
           setStickers((current) => [...current, sticker])
           if (mode === 'manual') {
             setManual((current) => ({
               ...current,
-              [id]: defaultManualPlacement(
-                sticker.processed!,
-                sticker.rotation
-              ),
+              [id]: defaultManualPlacement(processed, rotation),
             }))
           }
           added.push(id)
@@ -259,6 +288,124 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
       ),
     [addImages]
   )
+
+  // --- Draft persistence (IndexedDB) -------------------------------------
+
+  // Restore the working sheet from this device, or fall back to the published
+  // sheet (as online-only stickers) when there's no local draft.
+  useEffect(() => {
+    let cancelled = false
+    const hydrate = async () => {
+      const draft = localMode ? null : await loadDraft()
+      const source = draft ?? (initial ? draftFromInitial(initial) : null)
+      if (cancelled || !source) {
+        setHydrated(true)
+        return
+      }
+      const restored: EditorSticker[] = []
+      for (const d of source.stickers) {
+        let processed = null
+        let width = d.width
+        let height = d.height
+        if (d.original) {
+          try {
+            processed = await processSticker(d.original, {
+              outline: d.outline,
+              radius: d.radius / 100,
+            })
+            width = processed.width
+            height = processed.height
+          } catch {
+            continue
+          }
+        } else if (!d.remotePublicUrl) {
+          continue
+        }
+        restored.push({
+          id: d.id,
+          name: d.name,
+          title: d.title,
+          description: d.description,
+          url: d.url,
+          rotation: d.rotation,
+          original: d.original,
+          weight: d.weight,
+          outline: d.outline,
+          radius: d.radius,
+          processed,
+          width,
+          height,
+          remote:
+            d.remoteKey && d.remotePublicUrl
+              ? { key: d.remoteKey, publicUrl: d.remotePublicUrl }
+              : null,
+          uploadedSig: d.uploadedSig,
+        })
+      }
+      if (cancelled) return
+      setStickers(restored)
+      setManual(source.manual)
+      setMode(source.mode)
+      setFillRatio(source.fillRatio)
+      setGap(source.gap)
+      setSeed(source.seed)
+      setBgColor(source.bgColor)
+      if (!username) setHandle(source.handle)
+      setHydrated(true)
+      scheduleLayout()
+    }
+    hydrate()
+    return () => {
+      cancelled = true
+    }
+    // Run once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const toDraft = useCallback(
+    (items: EditorSticker[]): Draft => ({
+      mode,
+      fillRatio,
+      gap,
+      seed,
+      bgColor,
+      handle: username ?? handle,
+      manual,
+      updatedAt: Date.now(),
+      stickers: items.map((s) => ({
+        id: s.id,
+        name: s.name,
+        title: s.title,
+        description: s.description,
+        url: s.url,
+        rotation: s.rotation,
+        weight: s.weight,
+        outline: s.outline,
+        radius: s.radius,
+        original: s.original,
+        remoteKey: s.remote?.key ?? null,
+        remotePublicUrl: s.remote?.publicUrl ?? null,
+        uploadedSig: s.uploadedSig,
+        width: s.width,
+        height: s.height,
+      })),
+    }),
+    [mode, fillRatio, gap, seed, bgColor, handle, username, manual]
+  )
+
+  // Debounced autosave. Skipped until the initial hydrate finishes so we never
+  // clobber a good draft with the empty initial state.
+  useEffect(() => {
+    if (!hydrated || localMode) return
+    const t = setTimeout(() => {
+      if (stickers.length === 0) {
+        clearDraft().catch(() => {})
+      } else {
+        saveDraft(toDraft(stickers)).catch(() => {})
+      }
+    }, 700)
+    return () => clearTimeout(t)
+  }, [hydrated, localMode, stickers, toDraft])
 
   // The whole page is a drop target; the first new sticker gets selected so
   // the edit panel is ready to fill in.
@@ -290,10 +437,12 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
   }, [addFiles])
 
   // outline / radius changes re-run the pipeline from the original upload.
+  // Online-only stickers have no original and can't be re-processed.
   const reprocess = async (
     sticker: EditorSticker,
     patch: { outline: boolean; radius: number }
   ) => {
+    if (!sticker.original) return
     const run = (processRuns.current.get(sticker.id) ?? 0) + 1
     processRuns.current.set(sticker.id, run)
     updateSticker(sticker.id, patch)
@@ -307,7 +456,11 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
         return
       }
       const previous = sticker.processed?.url
-      updateSticker(sticker.id, { processed })
+      updateSticker(sticker.id, {
+        processed,
+        width: processed.width,
+        height: processed.height,
+      })
       if (previous) URL.revokeObjectURL(previous)
       // Keep the manual footprint width; follow the new aspect ratio.
       setManual((current) => {
@@ -370,6 +523,20 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
     scheduleLayout()
   }
 
+  // Auto mode: array order drives centrality (earlier = nearer the middle),
+  // so nudging a sticker up/down the list moves it in/out.
+  const moveSticker = (id: string, dir: -1 | 1) => {
+    setStickers((current) => {
+      const i = current.findIndex((s) => s.id === id)
+      const j = i + dir
+      if (i < 0 || j < 0 || j >= current.length) return current
+      const next = current.slice()
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+    scheduleLayout()
+  }
+
   const loadDemo = async () => {
     const demo = await makeDemoImages()
     await addImages(demo)
@@ -396,20 +563,50 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
   const handlePublish = async () => {
     setPublishBusy(true)
     setError(null)
+    setPublishStatus('準備中…')
+    const describe = (p: PublishProgress) => {
+      if (p.phase === 'upload')
+        setPublishStatus(
+          p.total > 0 ? `上傳貼紙 ${p.done}/${p.total}…` : '整理貼紙…'
+        )
+      else if (p.phase === 'save') setPublishStatus('儲存貼紙簿…')
+      else setPublishStatus('完成,前往你的頁面…')
+    }
     try {
-      const result = await publishSheet({
-        handle,
-        mode,
-        fillRatio,
-        gap,
-        seed,
-        bgColor,
-        stickers,
-        placements,
+      const { url, uploaded } = await publishSheet(
+        {
+          handle: username ?? handle,
+          mode,
+          fillRatio,
+          gap,
+          seed,
+          bgColor,
+          stickers,
+          placements,
+        },
+        describe
+      )
+      // Persist the (possibly new) keys before navigating away so a return to
+      // /me on this device reuses them instead of re-uploading.
+      const next = stickers.map((s) => {
+        const ref = uploaded.get(s.id)
+        return ref
+          ? {
+              ...s,
+              remote: { key: ref.key, publicUrl: ref.publicUrl },
+              uploadedSig: ref.sig,
+            }
+          : s
       })
-      setPublishedUrl(result.url)
+      setStickers(next)
+      if (!localMode && next.length > 0) {
+        await saveDraft(toDraft(next)).catch(() => {})
+      }
+      setPublishedUrl(url)
+      window.location.href = url
     } catch (e) {
       setError(e instanceof Error ? e.message : '發佈失敗')
+      setPublishStatus(null)
     } finally {
       setPublishBusy(false)
     }
@@ -417,6 +614,10 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
 
   const selected = stickers.find((s) => s.id === selectedId) ?? null
   const selectedTier = selected ? nearestTier(selected.weight) : null
+  const selectedEditable = selected ? isEditable(selected) : false
+  const selectedIndex = selected
+    ? stickers.findIndex((s) => s.id === selected.id)
+    : -1
 
   return (
     <Flex direction="column" h="100dvh">
@@ -443,19 +644,34 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
           </Text>
         )}
         <HStack gap={2}>
-          <Input
-            size="sm"
-            w="150px"
-            placeholder="你的網址名稱"
-            value={handle}
-            onChange={(evt) => setHandle(evt.target.value.toLowerCase().trim())}
-          />
+          {username ? (
+            <Text textStyle="supporting" color="mutedForeground">
+              pettan.chiaki.ch/
+              <Text as="span" color="foreground">
+                {username}
+              </Text>
+            </Text>
+          ) : (
+            <Input
+              size="sm"
+              w="150px"
+              placeholder="你的網址名稱"
+              value={handle}
+              onChange={(evt) =>
+                setHandle(evt.target.value.toLowerCase().trim())
+              }
+            />
+          )}
           <Button
             size="sm"
-            disabled={publishBusy || handle === '' || placements.length === 0}
+            disabled={
+              publishBusy ||
+              (username ?? handle) === '' ||
+              placements.length === 0
+            }
             onClick={handlePublish}
           >
-            {publishBusy ? '發佈中…' : '發佈'}
+            {publishBusy ? publishStatus ?? '發佈中…' : '發佈'}
           </Button>
           {publishedUrl && (
             <Link href={publishedUrl} target="_blank" color="primary">
@@ -520,10 +736,10 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
           {selected ? (
             <Flex direction="column" gap={3}>
               <Flex align="center" gap={3}>
-                {selected.processed && (
+                {displayUrl(selected) && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={selected.processed.url}
+                    src={displayUrl(selected)}
                     alt={selected.name}
                     style={{
                       width: 56,
@@ -563,34 +779,45 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
                   updateSticker(selected.id, { url: evt.target.value })
                 }
               />
-              <Switch.Root
-                size="sm"
-                checked={selected.outline}
-                onCheckedChange={(d) =>
-                  reprocess(selected, {
-                    outline: d.checked,
-                    radius: selected.radius,
-                  })
-                }
-              >
-                <Switch.HiddenInput />
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-                <Switch.Label>白色描邊</Switch.Label>
-              </Switch.Root>
-              <SettingSlider
-                label="圓角"
-                value={selected.radius}
-                min={0}
-                max={50}
-                step={1}
-                format={(v) => `${v}%`}
-                onChange={(v) => updateSticker(selected.id, { radius: v })}
-                onChangeEnd={(v) =>
-                  reprocess(selected, { outline: selected.outline, radius: v })
-                }
-              />
+              {selectedEditable ? (
+                <>
+                  <Switch.Root
+                    size="sm"
+                    checked={selected.outline}
+                    onCheckedChange={(d) =>
+                      reprocess(selected, {
+                        outline: d.checked,
+                        radius: selected.radius,
+                      })
+                    }
+                  >
+                    <Switch.HiddenInput />
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                    <Switch.Label>白色描邊</Switch.Label>
+                  </Switch.Root>
+                  <SettingSlider
+                    label="圓角"
+                    value={selected.radius}
+                    min={0}
+                    max={50}
+                    step={1}
+                    format={(v) => `${v}%`}
+                    onChange={(v) => updateSticker(selected.id, { radius: v })}
+                    onChangeEnd={(v) =>
+                      reprocess(selected, {
+                        outline: selected.outline,
+                        radius: v,
+                      })
+                    }
+                  />
+                </>
+              ) : (
+                <Text textStyle="supporting" color="mutedForeground">
+                  這是線上版貼紙,白邊與圓角無法在這台裝置上再編輯。
+                </Text>
+              )}
               <Button
                 size="xs"
                 variant="outline"
@@ -695,32 +922,71 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
               onDelete={removeSticker}
               selectionExtra={
                 mode === 'auto' && selected ? (
-                  <HStack
-                    gap={1}
-                    px={2}
-                    py={1}
-                    bg="rgba(15,13,17,0.92)"
-                    borderWidth="1px"
-                    borderColor="border"
-                    borderRadius="full"
-                    className="corner-round"
-                    boxShadow="0 6px 18px rgba(0,0,0,0.5)"
-                  >
-                    {SIZE_TIERS.map((tier) => (
+                  <Flex direction="column" gap={1} align="center">
+                    <HStack
+                      gap={1}
+                      px={2}
+                      py={1}
+                      bg="rgba(15,13,17,0.92)"
+                      borderWidth="1px"
+                      borderColor="border"
+                      borderRadius="full"
+                      className="corner-round"
+                      boxShadow="0 6px 18px rgba(0,0,0,0.5)"
+                    >
+                      {SIZE_TIERS.map((tier) => (
+                        <Button
+                          key={tier.label}
+                          size="xs"
+                          borderRadius="full"
+                          className="corner-round"
+                          variant={
+                            selectedTier?.label === tier.label
+                              ? 'solid'
+                              : 'ghost'
+                          }
+                          onClick={() => setSizeTier(selected.id, tier.weight)}
+                        >
+                          {tier.label}
+                        </Button>
+                      ))}
+                    </HStack>
+                    <HStack
+                      gap={1}
+                      px={2}
+                      py={1}
+                      bg="rgba(15,13,17,0.92)"
+                      borderWidth="1px"
+                      borderColor="border"
+                      borderRadius="full"
+                      className="corner-round"
+                      boxShadow="0 6px 18px rgba(0,0,0,0.5)"
+                    >
                       <Button
-                        key={tier.label}
                         size="xs"
+                        variant="ghost"
                         borderRadius="full"
                         className="corner-round"
-                        variant={
-                          selectedTier?.label === tier.label ? 'solid' : 'ghost'
-                        }
-                        onClick={() => setSizeTier(selected.id, tier.weight)}
+                        disabled={selectedIndex <= 0}
+                        onClick={() => moveSticker(selected.id, -1)}
                       >
-                        {tier.label}
+                        ← 往內
                       </Button>
-                    ))}
-                  </HStack>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        borderRadius="full"
+                        className="corner-round"
+                        disabled={
+                          selectedIndex < 0 ||
+                          selectedIndex >= stickers.length - 1
+                        }
+                        onClick={() => moveSticker(selected.id, 1)}
+                      >
+                        往外 →
+                      </Button>
+                    </HStack>
+                  </Flex>
                 ) : undefined
               }
             />
@@ -738,7 +1004,6 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
                 <Spinner size="lg" color="primary" borderWidth="3px" />
               </Flex>
             )}
-
           </Box>
 
           <Flex justify="flex-end" align="center" gap={2}>
@@ -779,8 +1044,70 @@ const Editor = ({ localMode }: { localMode: boolean }) => {
           </Text>
         </Flex>
       )}
+
+      {publishBusy && (
+        <Flex
+          position="fixed"
+          inset={0}
+          zIndex={200}
+          direction="column"
+          align="center"
+          justify="center"
+          gap={4}
+          bg="rgba(0,0,0,0.6)"
+          backdropFilter="blur(3px)"
+        >
+          <Spinner size="xl" color="primary" borderWidth="4px" />
+          <Text textStyle="label" color="white">
+            {publishStatus ?? '發佈中…'}
+          </Text>
+        </Flex>
+      )}
     </Flex>
   )
 }
+
+// A published sheet becomes a draft-shaped source of online-only stickers.
+const draftFromInitial = (initial: InitialSheet): Draft => ({
+  mode: initial.mode,
+  fillRatio: initial.fillRatio,
+  gap: initial.gap,
+  seed: initial.seed,
+  bgColor: initial.bgColor,
+  handle: initial.handle,
+  manual: Object.fromEntries(
+    initial.stickers.map((s) => [
+      s.key,
+      {
+        cx: s.cx,
+        cy: s.cy,
+        baseW: s.renderW,
+        baseH: s.renderH,
+        scale: 1,
+        rotation: s.rotation,
+      },
+    ])
+  ),
+  updatedAt: Date.now(),
+  stickers: initial.stickers.map(
+    (s): DraftSticker => ({
+      id: s.key,
+      name: s.title || 'sticker',
+      title: s.title,
+      description: s.description,
+      url: s.url,
+      rotation: s.rotation,
+      weight: s.weight,
+      outline: s.outline,
+      radius: s.radius,
+      original: null,
+      remoteKey: s.key,
+      remotePublicUrl: s.publicUrl,
+      uploadedSig: imageSig(s.outline, s.radius),
+      width: s.width,
+      height: s.height,
+    })
+  ),
+})
 
 export default Editor

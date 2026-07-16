@@ -214,6 +214,11 @@ export const computeLayout = (
   // is fitted inside preserving aspect ratio.
   const sumWeight = items.reduce((acc, s) => acc + s.weight, 0)
   let unit = Math.sqrt((fillRatio * usableW * usableH) / sumWeight)
+  // With very few stickers the area budget would blow a single sticker up to
+  // fill the board; cap the largest sticker's edge instead.
+  const maxWeight = items.reduce((acc, s) => Math.max(acc, s.weight), 1)
+  const maxEdge = Math.min(usableW, usableH) * 0.42
+  unit = Math.min(unit, maxEdge / Math.sqrt(maxWeight))
 
   // Large to small: big stickers claim space near the centre and small ones
   // fill the notches left between them.
