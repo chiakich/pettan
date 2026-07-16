@@ -11,9 +11,15 @@ export const dynamic = 'force-dynamic'
 type Props = { params: Promise<{ username: string }> }
 
 const loadSheet = async (username: string) => {
-  // Real datastore lands when we go live.
-  if (!isLocalMode()) return null
-  return getSheet(username)
+  if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(username)) return null
+  if (isLocalMode()) return getSheet(username)
+  try {
+    const { getSheetFromDb } = await import('@/lib/server/sheets')
+    return await getSheetFromDb(username)
+  } catch {
+    // DB unreachable/unconfigured reads as "no such sheet".
+    return null
+  }
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

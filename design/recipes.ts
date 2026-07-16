@@ -24,7 +24,9 @@ const activeState = (bg: string, color: string) => ({
 const components = {
   Button: {
     baseStyle: {
-      borderRadius: 'control',
+      // iOS-style capsule buttons (true round, not squircle-distorted)
+      borderRadius: 'full',
+      cornerShape: 'round',
       fontFamily: sansStack,
       fontWeight: 700,
       lineHeight: '1',
@@ -316,6 +318,84 @@ export const recipes = {
 }
 
 export const slotRecipes = {
+  // iOS-style switch: capsule track, white knob, brand tint when on.
+  switch: {
+    slots: ['root', 'label', 'control', 'thumb', 'indicator'],
+    base: {
+      control: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        bg: 'muted',
+        transitionProperty: 'background-color',
+        transitionDuration: 'fast',
+        _checked: {
+          bg: 'primary',
+        },
+      },
+      thumb: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        bg: 'white',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+      },
+    },
+  },
+  // iOS-style slider: thick rounded track, plain white round thumb.
+  slider: {
+    slots: ['root', 'label', 'control', 'track', 'range', 'thumb', 'valueText'],
+    base: {
+      track: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        bg: 'muted',
+        h: '5px',
+      },
+      range: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        bg: 'primary',
+      },
+      thumb: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        bg: 'white',
+        borderWidth: '0',
+        boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
+        _focusVisible: {
+          outline: 'none',
+          boxShadow:
+            '0 1px 4px rgba(0,0,0,0.45), 0 0 0 3px var(--chakra-colors-ring)',
+        },
+      },
+    },
+  },
+  // iOS-style segmented control: capsule container with a sliding knob.
+  segmentGroup: {
+    slots: ['root', 'label', 'item', 'itemText', 'itemControl', 'indicator'],
+    base: {
+      root: {
+        bg: 'muted',
+        borderRadius: 'full',
+        cornerShape: 'round',
+        p: '3px',
+      },
+      indicator: {
+        bg: 'gray.600',
+        borderRadius: 'full',
+        cornerShape: 'round',
+        boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+      },
+      item: {
+        borderRadius: 'full',
+        cornerShape: 'round',
+        fontWeight: 600,
+        color: 'mutedForeground',
+        _checked: {
+          color: 'foreground',
+        },
+      },
+    },
+  },
   menu: {
     slots: ['content', 'item'],
     base: {
