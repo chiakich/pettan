@@ -21,6 +21,7 @@ const SheetView = ({ sheet }: { sheet: StoredSheet }) => {
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinchDist = useRef(0)
   const panned = useRef(false)
+  const [grabbing, setGrabbing] = useState(false)
 
   useEffect(() => {
     const el = containerRef.current
@@ -77,7 +78,11 @@ const SheetView = ({ sheet }: { sheet: StoredSheet }) => {
       w="100%"
       h="100%"
       overflow="hidden"
-      style={{ backgroundColor: sheet.bgColor || '#000000', touchAction: 'none' }}
+      style={{
+        backgroundColor: sheet.bgColor || '#000000',
+        touchAction: 'none',
+        cursor: grabbing ? 'move' : 'grab',
+      }}
       onPointerDown={(evt) => {
         containerRef.current?.setPointerCapture(evt.pointerId)
         pointers.current.set(evt.pointerId, { x: evt.clientX, y: evt.clientY })
@@ -86,6 +91,7 @@ const SheetView = ({ sheet }: { sheet: StoredSheet }) => {
           pinchDist.current = Math.hypot(a.x - b.x, a.y - b.y)
         }
         panned.current = false
+        setGrabbing(true)
       }}
       onPointerMove={(evt) => {
         const prev = pointers.current.get(evt.pointerId)
@@ -115,10 +121,12 @@ const SheetView = ({ sheet }: { sheet: StoredSheet }) => {
       onPointerUp={(evt) => {
         pointers.current.delete(evt.pointerId)
         if (pointers.current.size < 2) pinchDist.current = 0
+        if (pointers.current.size === 0) setGrabbing(false)
       }}
       onPointerCancel={(evt) => {
         pointers.current.delete(evt.pointerId)
         if (pointers.current.size < 2) pinchDist.current = 0
+        if (pointers.current.size === 0) setGrabbing(false)
       }}
       onClickCapture={(evt) => {
         // A drag that ends on a link sticker must not navigate.
@@ -157,8 +165,11 @@ const SheetView = ({ sheet }: { sheet: StoredSheet }) => {
                     height: sticker.renderH,
                     transform: `translate(-50%, -50%) rotate(${sticker.rotation}deg) scale(${active?.id === sticker.id ? 1.08 : 1})`,
                     transition: 'transform 0.15s ease-out',
-                    cursor:
-                      sticker.url || hasStory(sticker) ? 'pointer' : 'default',
+                    cursor: grabbing
+                      ? 'move'
+                      : sticker.url || hasStory(sticker)
+                        ? 'pointer'
+                        : 'default',
                   }}
                   onPointerEnter={() => setActive(sticker)}
                   onPointerLeave={() =>

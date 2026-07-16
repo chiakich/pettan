@@ -13,8 +13,10 @@ export default function RootLayout({
 }>) {
   return (
     // pettan is dark-only, so the color-mode class is baked in statically.
-    <html lang="zh-Hant" className="dark">
-      <body>
+    // suppressHydrationWarning: browser extensions (Dark Reader, Grammarly…)
+    // mutate <html>/<body> before hydration, which otherwise trips React #418.
+    <html lang="zh-Hant" className="dark" suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <Providers>{children}</Providers>
       </body>
     </html>
