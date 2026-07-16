@@ -62,3 +62,12 @@ export const saveSheet = async (sheet: StoredSheet) => {
   await fs.mkdir(ROOT, { recursive: true })
   await fs.writeFile(DB_FILE, JSON.stringify(all, null, 2))
 }
+
+// Local stand-in for R2 deletion: remove the blob files for orphaned keys.
+export const deleteBlobs = async (keys: string[]) => {
+  await Promise.all(
+    keys.map((key) =>
+      fs.unlink(path.join(blobRoot(), key)).catch(() => undefined)
+    )
+  )
+}

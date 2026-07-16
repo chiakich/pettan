@@ -1,6 +1,7 @@
 import { AwsClient } from 'aws4fetch'
 import { auth } from '@/auth'
 import { isLocalMode } from '@/lib/server/env'
+import { r2PublicUrl } from '@/lib/server/r2'
 
 // Issues a presigned PUT URL so the browser uploads straight to R2; sticker
 // bytes never pass through this server. In local mode the dev-blob route
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     return Response.json({ error: 'unauthorized' }, { status: 401 })
   }
 
-  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL } =
+  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET } =
     process.env
   if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET) {
     return Response.json({ error: 'storage not configured' }, { status: 503 })
@@ -48,6 +49,6 @@ export async function POST(request: Request) {
   return Response.json({
     key,
     uploadUrl: signed.url,
-    publicUrl: R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/${key}` : null,
+    publicUrl: r2PublicUrl(key),
   })
 }
