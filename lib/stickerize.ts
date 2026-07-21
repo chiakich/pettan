@@ -21,7 +21,7 @@ export type ProcessedSticker = {
 export const imageSig = (outline: boolean, radius: number) =>
   `${outline ? 1 : 0}:${radius}`
 
-export const MAX_FILE_BYTES = 15 * 1024 * 1024
+export const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_DIMENSION = 1024
 const ALPHA_THRESHOLD = 8
 

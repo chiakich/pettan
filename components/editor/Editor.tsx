@@ -229,7 +229,7 @@ const Editor = ({
       try {
         for (const item of items) {
           if (item.blob.size > MAX_FILE_BYTES) {
-            setError(`${item.name}:檔案超過 15MB 上限`)
+            setError(`${item.name}:檔案超過 5MB 上限`)
             continue
           }
           const id = crypto.randomUUID()
