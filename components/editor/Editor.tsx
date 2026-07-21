@@ -16,6 +16,7 @@ import {
   Textarea,
 } from '@chakra-ui/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import AuthMenu from '@/components/AuthMenu'
 import SettingSlider from './SettingSlider'
 import SheetCanvas from './SheetCanvas'
 import {
@@ -83,12 +84,17 @@ const Editor = ({
   localMode,
   initial,
   username,
+  authName,
+  authImage,
 }: {
   localMode: boolean
   initial?: InitialSheet | null
   // When set (a logged-in user), the URL slug is fixed to the username and the
   // free handle input is hidden.
   username?: string | null
+  // Logged-in user's profile, shown as an avatar/menu in the header.
+  authName?: string | null
+  authImage?: string | null
 }) => {
   // Only a sheet with no prior publish counts as "發布" — once it exists in
   // the DB, every subsequent save is an "更新".
@@ -738,6 +744,9 @@ const Editor = ({
             </Link>
           )}
         </HStack>
+        {authName !== undefined && (
+          <AuthMenu name={authName} image={authImage ?? null} />
+        )}
       </Flex>
 
       <Flex flex="1" minH={0} direction={{ base: 'column', lg: 'row' }}>

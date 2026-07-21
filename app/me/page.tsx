@@ -53,5 +53,13 @@ export default async function MePage() {
     // No reachable sheet reads as a fresh editor.
   }
 
-  return <Editor localMode={false} username={viewer.username} initial={initial} />
+  return (
+    <Editor
+      localMode={false}
+      username={viewer.username}
+      initial={initial}
+      authName={viewer.name}
+      authImage={viewer.image}
+    />
+  )
 }

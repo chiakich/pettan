@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import AuthStatus from '@/components/AuthStatus'
 import UsernameSetup from '@/components/UsernameSetup'
 import { getViewer } from '@/lib/server/viewer'
 
@@ -11,5 +12,10 @@ export default async function WelcomePage() {
   if (viewer.mode === 'guest') redirect('/api/auth/signin')
   if (viewer.username) redirect('/me')
 
-  return <UsernameSetup />
+  return (
+    <>
+      <AuthStatus name={viewer.name} image={viewer.image} />
+      <UsernameSetup />
+    </>
+  )
 }

@@ -2,9 +2,11 @@ import { Box, Flex, Heading, Text } from '@chakra-ui/react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import AuthStatus from '@/components/AuthStatus'
 import SheetView from '@/components/SheetView'
 import { isLocalMode } from '@/lib/server/env'
 import { getSheet } from '@/lib/server/store'
+import { getViewer } from '@/lib/server/viewer'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,6 +38,7 @@ export default async function UserSheetPage({ params }: Props) {
   const { username } = await params
   const sheet = await loadSheet(username)
   if (!sheet) notFound()
+  const viewer = await getViewer()
 
   return (
     <Box
@@ -43,6 +46,9 @@ export default async function UserSheetPage({ params }: Props) {
       inset={0}
       style={{ backgroundColor: sheet.bgColor || '#000000' }}
     >
+      {viewer.mode === 'user' && (
+        <AuthStatus name={viewer.name} image={viewer.image} />
+      )}
       <SheetView sheet={sheet} />
       <Flex
         position="absolute"

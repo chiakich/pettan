@@ -1,5 +1,6 @@
 import { Box, Button, Heading, Text } from "@chakra-ui/react";
 import Link from "next/link";
+import AuthStatus from "@/components/AuthStatus";
 import { getViewer } from "@/lib/server/viewer";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,9 @@ export default async function Home() {
       alignItems="center"
       justifyContent="center"
     >
+      {viewer.mode === "user" && (
+        <AuthStatus name={viewer.name} image={viewer.image} />
+      )}
       {/* candy glows on the black stage */}
       <Box
         position="absolute"
