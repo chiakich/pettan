@@ -90,6 +90,9 @@ const Editor = ({
   // free handle input is hidden.
   username?: string | null
 }) => {
+  // Only a sheet with no prior publish counts as "發布" — once it exists in
+  // the DB, every subsequent save is an "更新".
+  const hasPublished = initial != null
   const [stickers, setStickers] = useState<EditorSticker[]>([])
   const [mode, setMode] = useState<EditorMode>('auto')
   const [manual, setManual] = useState<Record<string, ManualPlacement>>({})
@@ -110,6 +113,7 @@ const Editor = ({
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const replaceInputRef = useRef<HTMLInputElement>(null)
   const stickersRef = useRef<EditorSticker[]>(stickers)
   stickersRef.current = stickers
   // Guards against out-of-order re-process results per sticker.
@@ -480,6 +484,55 @@ const Editor = ({
     }
   }
 
+  // Swaps a sticker's source image while keeping its title/description/link
+  // and placement. Clearing remote/uploadedSig forces a re-upload next
+  // publish; the old key drops out of the sheet's key set then, so the
+  // server's existing reconcile removes it from R2 — the published page
+  // must keep showing the old image until that publish actually happens.
+  const replaceImage = async (sticker: EditorSticker, file: File) => {
+    if (file.size > MAX_FILE_BYTES) {
+      setError(`${file.name}:檔案超過 5MB 上限`)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const processed = await processSticker(file, {
+        outline: sticker.outline,
+        radius: sticker.radius / 100,
+      })
+      const previousUrl = sticker.processed?.url
+      updateSticker(sticker.id, {
+        original: file,
+        processed,
+        width: processed.width,
+        height: processed.height,
+        remote: null,
+        uploadedSig: null,
+      })
+      if (previousUrl) URL.revokeObjectURL(previousUrl)
+      setManual((current) => {
+        const m = current[sticker.id]
+        if (!m) return current
+        return {
+          ...current,
+          [sticker.id]: {
+            ...m,
+            baseH: (m.baseW * processed.height) / processed.width,
+          },
+        }
+      })
+      scheduleLayout()
+    } catch {
+      setError(`${file.name}:無法讀取這張圖片`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // A remote sticker isn't deleted from R2 here — it's still live on the
+  // published page until the next publish, whose reconcile drops it once
+  // it's no longer in the saved key set.
   const removeSticker = (id: string) => {
     setStickers((current) => {
       const target = current.find((s) => s.id === id)
@@ -605,7 +658,9 @@ const Editor = ({
       setPublishedUrl(url)
       window.location.href = url
     } catch (e) {
-      setError(e instanceof Error ? e.message : '發佈失敗')
+      setError(
+        e instanceof Error ? e.message : hasPublished ? '更新失敗' : '發佈失敗'
+      )
       setPublishStatus(null)
     } finally {
       setPublishBusy(false)
@@ -671,7 +726,11 @@ const Editor = ({
             }
             onClick={handlePublish}
           >
-            {publishBusy ? publishStatus ?? '發佈中…' : '發佈'}
+            {publishBusy
+              ? publishStatus ?? (hasPublished ? '更新中…' : '發佈中…')
+              : hasPublished
+                ? '更新'
+                : '發佈'}
           </Button>
           {publishedUrl && (
             <Link href={publishedUrl} target="_blank" color="primary">
@@ -815,9 +874,27 @@ const Editor = ({
                 </>
               ) : (
                 <Text textStyle="supporting" color="mutedForeground">
-                  這是線上版貼紙,白邊與圓角無法在這台裝置上再編輯。
+                  貼紙上傳後無法再次編輯。
                 </Text>
               )}
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => replaceInputRef.current?.click()}
+              >
+                替換圖片
+              </Button>
+              <input
+                ref={replaceInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={async (evt) => {
+                  const file = evt.target.files?.[0]
+                  evt.target.value = ''
+                  if (file && selected) await replaceImage(selected, file)
+                }}
+              />
               <Button
                 size="xs"
                 variant="outline"
@@ -1059,7 +1136,7 @@ const Editor = ({
         >
           <Spinner size="xl" color="primary" borderWidth="4px" />
           <Text textStyle="label" color="white">
-            {publishStatus ?? '發佈中…'}
+            {publishStatus ?? (hasPublished ? '更新中…' : '發佈中…')}
           </Text>
         </Flex>
       )}
