@@ -10,7 +10,13 @@ export const authConfigured = (): boolean =>
 export type Viewer =
   | { mode: 'local' }
   | { mode: 'guest' }
-  | { mode: 'user'; userId: string; username: string | null }
+  | {
+      mode: 'user'
+      userId: string
+      username: string | null
+      name: string | null
+      image: string | null
+    }
 
 export const getViewer = async (): Promise<Viewer> => {
   if (!authConfigured()) return { mode: 'local' }
@@ -18,5 +24,11 @@ export const getViewer = async (): Promise<Viewer> => {
   const session = await auth()
   if (!session?.user?.id) return { mode: 'guest' }
   const username = await getUsername(session.user.id).catch(() => null)
-  return { mode: 'user', userId: session.user.id, username }
+  return {
+    mode: 'user',
+    userId: session.user.id,
+    username,
+    name: session.user.name ?? null,
+    image: session.user.image ?? null,
+  }
 }
