@@ -52,6 +52,11 @@ const SIZE_TIERS = [
   { label: 'XL', weight: 850 },
 ]
 
+// Fine-tune step between tiers; ~6 clicks span one tier (ratio ≈ 2.4×).
+const WEIGHT_NUDGE = 1.15
+const MIN_TIER_WEIGHT = SIZE_TIERS[0].weight
+const MAX_TIER_WEIGHT = SIZE_TIERS[SIZE_TIERS.length - 1].weight
+
 const nearestTier = (weight: number) =>
   SIZE_TIERS.reduce((best, tier) =>
     Math.abs(Math.log(weight / tier.weight)) <
@@ -109,7 +114,7 @@ const Editor = ({
   const [bgColor, setBgColor] = useState('#000000')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [layoutTick, setLayoutTick] = useState(0)
-  const [layoutBusy, setLayoutBusy] = useState(false)
+  const [doneLayoutKey, setDoneLayoutKey] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -121,7 +126,11 @@ const Editor = ({
   const inputRef = useRef<HTMLInputElement>(null)
   const replaceInputRef = useRef<HTMLInputElement>(null)
   const stickersRef = useRef<EditorSticker[]>(stickers)
-  stickersRef.current = stickers
+  // Synced via effect (before the layout effect below) so layout reads the
+  // latest list without depending on `stickers` and re-packing every edit.
+  useEffect(() => {
+    stickersRef.current = stickers
+  }, [stickers])
   // Guards against out-of-order re-process results per sticker.
   const processRuns = useRef(new Map<string, number>())
   // Baseline scale for the current manual resize gesture.
@@ -155,18 +164,22 @@ const Editor = ({
     [fillRatio, gap]
   )
 
+  // Busy = the current layout inputs haven't produced a result yet; deriving
+  // it avoids a synchronous setState inside the effect.
+  const layoutKey = `${layoutTick}:${seed}:${fillRatio}:${gap}`
+  const layoutBusy = layoutKey !== doneLayoutKey
+
   useEffect(() => {
     let cancelled = false
-    setLayoutBusy(true)
     runLayout(stickersRef.current, seed).then((placements) => {
       if (cancelled) return
       setAutoPlacements(placements)
-      setLayoutBusy(false)
+      setDoneLayoutKey(layoutKey)
     })
     return () => {
       cancelled = true
     }
-  }, [layoutTick, seed, runLayout])
+  }, [layoutKey, seed, runLayout])
 
   const readyStickers = stickers.filter((s) => displayUrl(s))
   const urlById = new Map(readyStickers.map((s) => [s.id, displayUrl(s)] as const))
@@ -582,17 +595,22 @@ const Editor = ({
     scheduleLayout()
   }
 
-  // Auto mode: array order drives centrality (earlier = nearer the middle),
-  // so nudging a sticker up/down the list moves it in/out.
-  const moveSticker = (id: string, dir: -1 | 1) => {
-    setStickers((current) => {
-      const i = current.findIndex((s) => s.id === id)
-      const j = i + dir
-      if (i < 0 || j < 0 || j >= current.length) return current
-      const next = current.slice()
-      ;[next[i], next[j]] = [next[j], next[i]]
-      return next
-    })
+  // Auto mode: weight drives both size and centrality (heavier packs first,
+  // nearer the middle), so fine-tuning weight nudges a sticker in/out.
+  const nudgeWeight = (id: string, dir: -1 | 1) => {
+    setStickers((current) =>
+      current.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              weight: Math.min(
+                MAX_TIER_WEIGHT,
+                Math.max(MIN_TIER_WEIGHT, s.weight * WEIGHT_NUDGE ** dir)
+              ),
+            }
+          : s
+      )
+    )
     scheduleLayout()
   }
 
@@ -676,9 +694,6 @@ const Editor = ({
   const selected = stickers.find((s) => s.id === selectedId) ?? null
   const selectedTier = selected ? nearestTier(selected.weight) : null
   const selectedEditable = selected ? isEditable(selected) : false
-  const selectedIndex = selected
-    ? stickers.findIndex((s) => s.id === selected.id)
-    : -1
 
   return (
     <Flex direction="column" h="100dvh">
@@ -1053,23 +1068,20 @@ const Editor = ({
                         variant="ghost"
                         borderRadius="full"
                         className="corner-round"
-                        disabled={selectedIndex <= 0}
-                        onClick={() => moveSticker(selected.id, -1)}
+                        disabled={selected.weight <= MIN_TIER_WEIGHT}
+                        onClick={() => nudgeWeight(selected.id, -1)}
                       >
-                        ← 往內
+                        − 變小外移
                       </Button>
                       <Button
                         size="xs"
                         variant="ghost"
                         borderRadius="full"
                         className="corner-round"
-                        disabled={
-                          selectedIndex < 0 ||
-                          selectedIndex >= stickers.length - 1
-                        }
-                        onClick={() => moveSticker(selected.id, 1)}
+                        disabled={selected.weight >= MAX_TIER_WEIGHT}
+                        onClick={() => nudgeWeight(selected.id, 1)}
                       >
-                        往外 →
+                        變大內移 +
                       </Button>
                     </HStack>
                   </Flex>
